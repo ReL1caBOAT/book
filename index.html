@@ -67,6 +67,7 @@ input,select,textarea{font-family:inherit;color:inherit}
 .tbtn.primary:hover{filter:brightness(1.1)}
 .tbtn.gold{background:linear-gradient(135deg,#b98f52,var(--gold));border-color:transparent;color:#2a2113}
 .tbtn:disabled{opacity:.35;cursor:not-allowed}
+.tbtn.active{background:rgba(122,162,216,.25);border-color:var(--accent);color:#dbe9ff}
 .tbtn .ic{font-size:14px}
 
 /* ===================== 工作区布局 ===================== */
@@ -312,7 +313,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
     <h3>风格预设</h3>
     <div class="sub">一键套用背景配色、标题字体与装饰基调；可继续手动微调</div>
     <div class="style-grid" id="styleGrid"></div>
-    <div class="modal-foot"><button class="tbtn" id="styleClose">关闭</button></div>
+    <div class="modal-foot"><button class="tbtn" id="styleClose">← 返回</button></div>
   </div>
 </div>
 
@@ -612,7 +613,7 @@ function renderAll(){
     }
     box.appendChild(el);
   });
-  renderLayerList(); renderProps(); fitCanvas();
+  renderLayerList(); renderProps(); fitCanvas(); syncGridBtn();
 }
 
 /* ===================== 图层列表 ===================== */
@@ -1274,7 +1275,8 @@ $('newCreate').onclick=()=>{
   newProject(w,h); closeModal('newModal'); toast('已创建 '+w+'×'+h+' 画布');
 };
 $('btnUndo').onclick=undo; $('btnRedo').onclick=redo;
-$('btnGrid').onclick=()=>{ state.showGrid=!state.showGrid; renderAll(); };
+function syncGridBtn(){ $('btnGrid').classList.toggle('active', state.showGrid); }
+$('btnGrid').onclick=()=>{ state.showGrid=!state.showGrid; renderAll(); syncGridBtn(); };
 function clearAll(){
   if(!state.layers.length){ toast('画布已是空的'); return; }
   pushHistory();
@@ -1284,6 +1286,13 @@ function clearAll(){
 $('btnClear').onclick=clearAll;
 $('btnStyle').onclick=()=>{ renderStyleGrid(); openModal('styleModal'); };
 $('styleClose').onclick=()=>closeModal('styleModal');
+// 点遮罩关闭 + Esc 关闭
+document.querySelectorAll('.modal-mask').forEach(m=>{
+  m.addEventListener('pointerdown', e=>{ if(e.target===m) closeModal(m.id); });
+});
+window.addEventListener('keydown', e=>{
+  if(e.key==='Escape') document.querySelectorAll('.modal-mask.show').forEach(m=>closeModal(m.id));
+});
 $('btnSave').onclick=saveProject;
 $('btnExport').onclick=()=>{
   const s=parseInt($('expScale').value);
