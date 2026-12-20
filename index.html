@@ -503,6 +503,7 @@ function bgStyle(bg){
 function renderBg(){
   const layer=$('bgLayer');
   layer.querySelectorAll('.bg-img').forEach(n=>n.remove());
+  const oldGrid=document.getElementById('bgGrid'); if(oldGrid) oldGrid.remove();
   layer.setAttribute('style', bgStyle(state.bg));
   // 手动模式：背景图作为独立子层，可调位置 / 大小 / 角度
   if(state.bg.type==='image' && state.bg.img && state.bg.imgFit==='manual'){
