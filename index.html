@@ -1054,13 +1054,15 @@ function newProject(w,h){
 
 /* ===================== 图片上传 ===================== */
 function readImageFile(file, cb){
+  if(!(file instanceof Blob)){ toast('图片读取失败'); return; }
   const r=new FileReader();
   r.onload=()=>cb(r.result);
+  r.onerror=()=>toast('图片读取失败');
   r.readAsDataURL(file);
 }
 $('fileImage').addEventListener('change', e=>{
   const f=e.target.files[0]; if(!f) return;
-  readImageFile(url=>{
+  readImageFile(f, url=>{
     const target=$('fileImage').dataset.target;
     if(target==='bg'){ state.bg.img=url; state.bg.type='image'; }
     else { const L=selected(); if(L){ L.img=url; } }
