@@ -267,6 +267,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
         <button class="add-btn" data-add="caption"><span class="ic">💬</span>简介文案</button>
         <button class="add-btn" data-add="shape"><span class="ic">⬛</span>色块/线条</button>
         <button class="add-btn" data-add="image"><span class="ic">🖼</span>插入图片</button>
+        <button class="add-btn" data-add="deco"><span class="ic">✨</span>小装饰</button>
         <button class="add-btn" data-add="blank"><span class="ic">□</span>空白图层</button>
       </div>
       <div class="panel-head" style="padding-top:16px">图层 <span id="layerCount" class="mini">0</span></div>
@@ -462,12 +463,30 @@ function makeShape(){
     blend:'normal', fBright:100, fContrast:100, fSaturate:100, fBlur:0, fGray:0
   };
 }
+let decoIndex=0;
+const DECO_KINDS=['sparkle','circle','diamond','plus','star','line'];
+function makeDeco(){
+  const W=state.width,H=state.height;
+  const kind=DECO_KINDS[decoIndex++%DECO_KINDS.length];
+  const line=kind==='line';
+  const sz=Math.round(W*0.05);
+  const w=line?Math.round(W*0.14):sz;
+  const h=line?Math.max(2,Math.round(W*0.006)):sz;
+  return {
+    id:nextId(), type:'shape', kind, visible:true, locked:false,
+    x:Math.round(W*(0.18+Math.random()*0.64)), y:Math.round(H*(0.18+Math.random()*0.6)),
+    w, h, rotation:0, opacity:.9,
+    fill:'#c9a25e', fillGradient:false, g1:'#c9a25e', g2:'#f0e2c0', gAngle:180,
+    strokeColor:'', strokeWidth:0, radius:6,
+    blend:'normal', fBright:100, fContrast:100, fSaturate:100, fBlur:0, fGray:0
+  };
+}
 function makeImage(){
   const W=state.width,H=state.height;
   return {
     id:nextId(), type:'image', visible:true, locked:false,
     x:0,y:0,w:W,h:H, rotation:0, opacity:1,
-    img:null, fit:'cover', radius:0, borderColor:'', borderWidth:0,
+    img:null, fit:'cover', radius:0, borderColor:'', borderWidth:0, mask:'none',
     blend:'normal', fBright:100, fContrast:100, fSaturate:100, fBlur:0, fGray:0
   };
 }
@@ -564,22 +583,61 @@ function applyTextStyle(el, L){
   if(L.bgPad>0 && L.bgColor){ s.background=L.bgColor; s.padding=`${L.bgPad}px ${L.bgPad*1.6}px`; }
   else if(!L.useGradient){ s.padding='0'; }
 }
+/* 形状几何：CSS clip-path 与 canvas 路径共用（百分比多边形顶点） */
+const SHAPE_POLY={
+  triangle:[[50,0],[0,100],[100,100]],
+  diamond:[[50,0],[100,50],[50,100],[0,50]],
+  hexagon:[[25,0],[75,0],[100,50],[75,100],[25,100],[0,50]],
+  pentagon:[[50,0],[100,38],[81,100],[19,100],[0,38]],
+  star:[[50,0],[61,35],[98,35],[68,57],[79,91],[50,70],[21,91],[32,57],[2,35],[39,35]],
+  heart:[[50,88],[8,52],[4,30],[18,12],[38,12],[50,26],[62,12],[82,12],[96,30],[92,52]],
+  arrow:[[0,30],[60,30],[60,0],[100,50],[60,100],[60,70],[0,70]],
+  bubble:[[0,0],[100,0],[100,80],[30,80],[18,100],[18,80],[0,80]],
+  sparkle:[[50,0],[62,38],[100,50],[62,62],[50,100],[38,62],[0,50],[38,38]],
+  plus:[[35,0],[65,0],[65,35],[100,35],[100,65],[65,65],[65,100],[35,100],[35,65],[0,65],[0,35],[35,35]],
+  parallelogram:[[15,0],[100,0],[85,100],[0,100]]
+};
+function shapeClipCSS(kind, radius){
+  if(kind==='rect') return 'inset(0)';
+  if(kind==='roundrect') return `inset(0 round ${radius}px)`;
+  if(kind==='circle') return 'circle(50% at 50% 50%)';
+  const p=SHAPE_POLY[kind];
+  if(p) return 'polygon('+p.map(q=>`${q[0]}% ${q[1]}%`).join(',')+')';
+  return 'inset(0)';
+}
+function traceShape(ctx,kind,x,y,w,h,radius){
+  ctx.beginPath();
+  if(kind==='circle'){ ctx.ellipse(x+w/2,y+h/2,w/2,h/2,0,0,Math.PI*2); return; }
+  if(kind==='roundrect'){ roundRect(ctx,x,y,w,h,radius); return; }
+  const p=SHAPE_POLY[kind];
+  if(p){
+    p.forEach((q,i)=>{ const px=x+q[0]/100*w, py=y+q[1]/100*h; i?ctx.lineTo(px,py):ctx.moveTo(px,py); });
+    ctx.closePath(); return;
+  }
+  ctx.rect(x,y,w,h);
+}
 function applyShapeStyle(el, L){
   const s=el.style;
   const fill = L.fillGradient ? `linear-gradient(${L.gAngle}deg, ${L.g1}, ${L.g2})` : L.fill;
   s.background=fill;
-  if(L.kind==='circle') s.borderRadius='50%';
-  else if(L.kind==='roundrect') s.borderRadius=L.radius+'px';
-  else if(L.kind==='rect') s.borderRadius='0';
-  else if(L.kind==='triangle'){ s.clipPath='polygon(50% 0, 0 100%, 100% 100%)'; s.background=fill; }
-  else if(L.kind==='diamond'){ s.clipPath='polygon(50% 0, 100% 50%, 50% 100%, 0 50%)'; }
-  else if(L.kind==='line'){ s.background=L.fill; }
-  else if(L.kind==='vline'){ s.background=L.fill; }
+  if(L.kind==='line'||L.kind==='vline'){ s.clipPath='none'; s.borderRadius='0'; }
+  else { s.clipPath=shapeClipCSS(L.kind, L.radius); }
   if(L.strokeWidth>0&&L.strokeColor) s.border=`${L.strokeWidth}px solid ${L.strokeColor}`;
 }
 function applyImageStyle(el, L){
   const img=el.querySelector('img');
-  if(img){ img.style.objectFit=L.fit; img.style.borderRadius=L.radius+'px'; }
+  const mask=L.mask||'none';
+  if(img) img.style.objectFit=L.fit;
+  if(mask==='none'){
+    el.style.clipPath='none';
+    if(img) img.style.borderRadius=L.radius+'px';
+  } else if(mask==='roundrect'){
+    el.style.clipPath=shapeClipCSS('roundrect',L.radius);
+    if(img) img.style.borderRadius='0';
+  } else {
+    el.style.clipPath=shapeClipCSS(mask,L.radius);
+    if(img) img.style.borderRadius='0';
+  }
   if(L.borderWidth>0&&L.borderColor) el.style.border=`${L.borderWidth}px solid ${L.borderColor}`;
 }
 
@@ -820,10 +878,19 @@ function shapePanelHTML(L){
     <option value="rect" ${L.kind==='rect'?'selected':''}>矩形</option>
     <option value="roundrect" ${L.kind==='roundrect'?'selected':''}>圆角矩形</option>
     <option value="circle" ${L.kind==='circle'?'selected':''}>圆形 / 椭圆</option>
-    <option value="line" ${L.kind==='line'?'selected':''}>横线</option>
-    <option value="vline" ${L.kind==='vline'?'selected':''}>竖线</option>
     <option value="triangle" ${L.kind==='triangle'?'selected':''}>三角形</option>
-    <option value="diamond" ${L.kind==='diamond'?'selected':''}>菱形</option></select></div>
+    <option value="diamond" ${L.kind==='diamond'?'selected':''}>菱形</option>
+    <option value="hexagon" ${L.kind==='hexagon'?'selected':''}>六边形</option>
+    <option value="pentagon" ${L.kind==='pentagon'?'selected':''}>五边形</option>
+    <option value="parallelogram" ${L.kind==='parallelogram'?'selected':''}>平行四边形</option>
+    <option value="star" ${L.kind==='star'?'selected':''}>五角星</option>
+    <option value="sparkle" ${L.kind==='sparkle'?'selected':''}>四角星芒</option>
+    <option value="heart" ${L.kind==='heart'?'selected':''}>心形</option>
+    <option value="arrow" ${L.kind==='arrow'?'selected':''}>箭头</option>
+    <option value="bubble" ${L.kind==='bubble'?'selected':''}>对话气泡</option>
+    <option value="plus" ${L.kind==='plus'?'selected':''}>十字</option>
+    <option value="line" ${L.kind==='line'?'selected':''}>横线</option>
+    <option value="vline" ${L.kind==='vline'?'selected':''}>竖线</option></select></div>
   <div class="grid2">
     <label class="switch"><input type="checkbox" data-f="fillGradient"><span class="track"></span>渐变填充</label>
   </div>
@@ -851,6 +918,18 @@ function imagePanelHTML(L){
     <option value="cover" ${L.fit==='cover'?'selected':''}>铺满裁切 cover</option>
     <option value="contain" ${L.fit==='contain'?'selected':''}>完整显示 contain</option>
     <option value="fill" ${L.fit==='fill'?'selected':''}>拉伸填充 fill</option></select></div>
+  <div class="field"><label>裁剪形状（蒙版）</label><select data-f="mask">
+    <option value="none" ${(L.mask||'none')==='none'?'selected':''}>无（矩形）</option>
+    <option value="roundrect" ${L.mask==='roundrect'?'selected':''}>圆角矩形</option>
+    <option value="circle" ${L.mask==='circle'?'selected':''}>圆形 / 椭圆</option>
+    <option value="triangle" ${L.mask==='triangle'?'selected':''}>三角形</option>
+    <option value="diamond" ${L.mask==='diamond'?'selected':''}>菱形</option>
+    <option value="hexagon" ${L.mask==='hexagon'?'selected':''}>六边形</option>
+    <option value="pentagon" ${L.mask==='pentagon'?'selected':''}>五边形</option>
+    <option value="star" ${L.mask==='star'?'selected':''}>五角星</option>
+    <option value="sparkle" ${L.mask==='sparkle'?'selected':''}>四角星芒</option>
+    <option value="heart" ${L.mask==='heart'?'selected':''}>心形</option>
+    <option value="parallelogram" ${L.mask==='parallelogram'?'selected':''}>平行四边形</option></select></div>
   <div class="grid2">
     <div class="field"><label>圆角</label><input type="number" data-f="radius" min="0" max="120"></div>
     <div class="field"><label>边框宽度</label><input type="number" data-f="borderWidth" min="0" max="12"></div>
@@ -1098,6 +1177,7 @@ $('fileLoad').addEventListener('change', e=>{
         l.blend = l.blend || 'normal';
         l.fBright=l.fBright??100; l.fContrast=l.fContrast??100; l.fSaturate=l.fSaturate??100;
         l.fBlur=l.fBlur??0; l.fGray=l.fGray??0;
+        if(l.type==='image') l.mask=l.mask||'none';
       });
       state.layers=d.layers;
       state.selectedId=null; renderAll(); toast('项目已读取');
@@ -1170,14 +1250,9 @@ function drawShape(ctx,L){
   const {x,y,w,h}=L;
   let fill=L.fillGradient?gradOf(ctx,L,w,h):L.fill;
   ctx.fillStyle=fill;
-  ctx.beginPath();
-  if(L.kind==='circle'){ ctx.ellipse(x+w/2,y+h/2,w/2,h/2,0,0,7); }
-  else if(L.kind==='triangle'){ ctx.moveTo(x+w/2,y); ctx.lineTo(x,y+h); ctx.lineTo(x+w,y+h); ctx.closePath(); }
-  else if(L.kind==='diamond'){ ctx.moveTo(x+w/2,y); ctx.lineTo(x+w,y+h/2); ctx.lineTo(x+w/2,y+h); ctx.lineTo(x,y+h/2); ctx.closePath(); }
-  else if(L.kind==='line'){ ctx.rect(x,y+h/2-L.strokeWidth/2,w,Math.max(1,L.strokeWidth)); }
-  else if(L.kind==='vline'){ ctx.rect(x+w/2-L.strokeWidth/2,y,Math.max(1,L.strokeWidth),h); }
-  else if(L.kind==='roundrect'){ roundRect(ctx,x,y,w,h,L.radius); }
-  else { ctx.rect(x,y,w,h); }
+  if(L.kind==='line'){ ctx.beginPath(); ctx.rect(x,y+h/2-Math.max(1,L.strokeWidth)/2,w,Math.max(1,L.strokeWidth)); }
+  else if(L.kind==='vline'){ ctx.beginPath(); ctx.rect(x+w/2-Math.max(1,L.strokeWidth)/2,y,Math.max(1,L.strokeWidth),h); }
+  else { traceShape(ctx,L.kind,x,y,w,h,L.radius); }
   ctx.fill();
   if(L.strokeWidth>0&&L.strokeColor){ ctx.strokeStyle=L.strokeColor; ctx.lineWidth=L.strokeWidth; ctx.stroke(); }
 }
@@ -1250,9 +1325,16 @@ function renderLayerExport(ctx,L){
   else if(L.type==='image'&&L.img){
     const img=loadImg(L.img);
     if(img){
-      if(L.radius>0){ roundRect(ctx,L.x,L.y,L.w,L.h,L.radius); ctx.clip(); }
+      const mask=L.mask||'none';
+      if(mask==='none'){ if(L.radius>0){ roundRect(ctx,L.x,L.y,L.w,L.h,L.radius); ctx.clip(); } }
+      else if(mask==='roundrect'){ traceShape(ctx,'roundrect',L.x,L.y,L.w,L.h,L.radius); ctx.clip(); }
+      else { traceShape(ctx,mask,L.x,L.y,L.w,L.h,L.radius); ctx.clip(); }
       drawImageFit(ctx,img,L.x,L.y,L.w,L.h,L.fit);
-      if(L.borderWidth>0&&L.borderColor){ ctx.strokeStyle=L.borderColor; ctx.lineWidth=L.borderWidth; ctx.strokeRect(L.x,L.y,L.w,L.h); }
+      if(L.borderWidth>0&&L.borderColor){
+        ctx.strokeStyle=L.borderColor; ctx.lineWidth=L.borderWidth;
+        if(mask==='none') ctx.strokeRect(L.x,L.y,L.w,L.h);
+        else { traceShape(ctx,mask==='roundrect'?'roundrect':mask,L.x,L.y,L.w,L.h,L.radius); ctx.stroke(); }
+      }
     }
   }
   ctx.restore();
@@ -1321,6 +1403,7 @@ document.querySelectorAll('.add-btn').forEach(b=>{
   b.onclick=()=>{
     const kind=b.dataset.add;
     if(kind==='shape') addLayer(makeShape());
+    else if(kind==='deco') addLayer(makeDeco());
     else if(kind==='image'){ const L=makeImage(); addLayer(L); $('fileImage').dataset.target='layer'; $('fileImage').click(); }
     else addLayer(makeText(kind));
   };
