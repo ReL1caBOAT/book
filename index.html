@@ -96,9 +96,14 @@ input,select,textarea{font-family:inherit;color:inherit}
   text-transform:uppercase;display:flex;align-items:center;justify-content:space-between;
 }
 .panel-body{flex:1;overflow-y:auto;padding:0 12px 14px}
-.sec{margin-bottom:14px}
-.sec-title{font-size:12px;color:var(--sub);margin:10px 2px 8px;display:flex;align-items:center;gap:6px}
+.sec{margin-bottom:12px;border:1px solid var(--line);border-radius:var(--r2);background:rgba(0,0,0,.025);overflow:hidden}
+.sec-title{font-size:12px;color:var(--sub);margin:0;padding:10px 12px;display:flex;align-items:center;gap:6px;cursor:pointer;user-select:none}
 .sec-title::before{content:"";width:3px;height:11px;border-radius:3px;background:var(--accent)}
+.sec-title .caret{margin-left:auto;color:var(--sub);font-size:10px;transition:transform .2s}
+.sec-body{padding:0 12px 10px}
+.sec.collapsed .sec-body{display:none}
+.sec.collapsed .sec-title .caret{transform:rotate(-90deg)}
+.divider{height:1px;background:var(--line2);margin:14px 2px 0}
 
 /* 添加元素按钮组 */
 .add-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:4px 2px}
@@ -155,7 +160,7 @@ select{appearance:none;background-image:url("data:image/svg+xml;utf8,<svg xmlns=
 }
 input[type=range]{width:100%;accent-color:var(--accent)}
 .mini{font-size:11px;color:var(--sub2)}
-.switch{display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;padding:4px 0}
+.switch{display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;padding:4px 0;white-space:nowrap}
 .switch input{display:none}
 .switch .track{width:34px;height:19px;border-radius:12px;background:rgba(0,0,0,.2);position:relative;transition:.2s;flex:none}
 .switch .track::after{content:"";position:absolute;top:2.5px;left:3px;width:14px;height:14px;border-radius:50%;background:#fff;transition:.2s}
@@ -260,7 +265,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
   <button class="tbtn" id="btnSave"><span class="ic">💾</span>存项目</button>
   <button class="tbtn" id="btnLoad"><span class="ic">📂</span>读项目</button>
   <input type="file" id="fileLoad" accept=".json" hidden>
-  <button class="tbtn primary" id="btnExport"><span class="ic">⬇</span>导出图片</button>
+  <button class="tbtn primary" id="btnExport"><span class="ic">⬆</span>导出图片</button>
 </header>
 
 <!-- ===================== 工作区 ===================== -->
@@ -293,7 +298,8 @@ input[type=range]{width:100%;accent-color:var(--accent)}
         <button class="shape-btn" data-shape="heart" title="心形">♥</button>
         <button class="shape-btn" data-shape="arrow" title="箭头">➤</button>
       </div>
-      <div class="panel-head" style="padding-top:16px">图层 <span id="layerCount" class="mini">0</span></div>
+      <div class="divider"></div>
+      <div class="panel-head" style="padding-top:14px">图层 <span id="layerCount" class="mini">0</span></div>
       <div class="layer-list" id="layerList"></div>
     </div>
   </aside>
@@ -1045,17 +1051,43 @@ function bgPanelHTML(){
   <div class="mini" style="line-height:1.8">当前尺寸：${state.width} × ${state.height} px<br>在顶部「新建」中可更换尺寸或自定义。</div>`;
 }
 
+let collapsedSet=new Set();
+try{ collapsedSet=new Set(JSON.parse(localStorage.getItem('cover_collapsed')||'[]')); }catch(e){}
+function wrapSections(body){
+  let bodyEl=null;
+  [...body.children].forEach(el=>{
+    if(el.classList.contains('sec-title')){
+      const sec=document.createElement('div'); sec.className='sec';
+      body.insertBefore(sec,el); sec.appendChild(el);
+      const caret=document.createElement('span'); caret.className='caret'; caret.textContent='▾';
+      el.appendChild(caret);
+      bodyEl=document.createElement('div'); bodyEl.className='sec-body'; sec.appendChild(bodyEl);
+      const key=el.textContent.trim().replace('▾','');
+      if(collapsedSet.has(key)) sec.classList.add('collapsed');
+      el.onclick=()=>{
+        sec.classList.toggle('collapsed');
+        const k=el.textContent.trim().replace('▾','');
+        if(sec.classList.contains('collapsed')) collapsedSet.add(k); else collapsedSet.delete(k);
+        try{ localStorage.setItem('cover_collapsed',JSON.stringify([...collapsedSet])); }catch(e){}
+      };
+    } else if(bodyEl){
+      bodyEl.appendChild(el);
+    }
+  });
+}
 function renderProps(){
   const head=$('propHead'), body=$('propBody');
   const L=selected();
   if(!L){
     head.textContent='背景与画布';
     body.innerHTML=bgPanelHTML();
+    wrapSections(body);
     bindBg();
     return;
   }
   head.textContent = L.type==='text'?'文本属性':L.type==='shape'?'形状属性':'图片属性';
   body.innerHTML = L.type==='text'?textPanelHTML(L):L.type==='shape'?shapePanelHTML(L):imagePanelHTML(L);
+  wrapSections(body);
   bindPanel(L);
 }
 
