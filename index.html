@@ -140,6 +140,9 @@ input,select,textarea{font-family:inherit;color:inherit}
 .layer-item:hover .ops{opacity:1}
 .layer-item .ops button{background:none;border:none;font-size:12px;color:var(--sub);padding:3px 4px;border-radius:5px}
 .layer-item .ops button:hover{color:var(--text);background:rgba(0,0,0,.08)}
+.layer-item .ops button.on{color:var(--accent2);background:rgba(63,111,176,.18)}
+.layer-item.drop-before{box-shadow:inset 0 2px 0 var(--accent)}
+.layer-item.drop-after{box-shadow:inset 0 -2px 0 var(--accent)}
 .layer-item.locked .name{color:var(--sub2)}
 .layer-item.hidden .name{text-decoration:line-through;opacity:.5}
 
@@ -762,8 +765,7 @@ function renderLayerList(){
     item.draggable=true;
     item.innerHTML=`<span class="type-ic">${typeIcon(L)}</span><span class="name"></span>
       <span class="ops">
-        <button data-op="up" title="上移一层">↑</button>
-        <button data-op="down" title="下移一层">↓</button>
+        <button data-op="clip" title="剪贴到下方图层" class="${L.clip?'on':''}">↳</button>
         <button data-op="vis" title="显示/隐藏">${L.visible?'👁':'🚫'}</button>
         <button data-op="lock" title="锁定">${L.locked?'🔒':'🔓'}</button>
         <button data-op="copy" title="复制">⎘</button>
@@ -776,34 +778,37 @@ function renderLayerList(){
       if(!op){ selectLayer(L.id); return; }
       e.stopPropagation();
       pushHistory();
+      if(op==='clip') L.clip=!L.clip;
       if(op==='vis') L.visible=!L.visible;
       if(op==='lock') L.locked=!L.locked;
       if(op==='copy') duplicateLayer(L.id);
       if(op==='del') deleteLayer(L.id);
-      if(op==='up') moveLayer(L.id,1);
-      if(op==='down') moveLayer(L.id,-1);
       renderAll();
     };
     item.addEventListener('dragstart', e=>{ dragLayerId=L.id; item.classList.add('dragging'); e.dataTransfer.effectAllowed='move'; });
-    item.addEventListener('dragend', ()=>{ item.classList.remove('dragging'); dragLayerId=null; });
-    item.addEventListener('dragover', e=>e.preventDefault());
+    item.addEventListener('dragend', ()=>{ item.classList.remove('dragging','drop-before','drop-after'); dragLayerId=null; });
+    item.addEventListener('dragover', e=>{
+      e.preventDefault();
+      const r=item.getBoundingClientRect();
+      const before=e.clientY < r.top+r.height/2;
+      item.classList.toggle('drop-before', before);
+      item.classList.toggle('drop-after', !before);
+    });
+    item.addEventListener('dragleave', ()=>item.classList.remove('drop-before','drop-after'));
     item.addEventListener('drop', e=>{
       e.preventDefault();
-      if(!dragLayerId||dragLayerId===L.id) return;
+      if(!dragLayerId||dragLayerId===L.id){ item.classList.remove('drop-before','drop-after'); return; }
+      const before=item.classList.contains('drop-before');
+      item.classList.remove('drop-before','drop-after');
       const from=state.layers.findIndex(l=>l.id===dragLayerId);
       const [moved]=state.layers.splice(from,1);
-      const to=state.layers.findIndex(l=>l.id===L.id);
+      let to=state.layers.findIndex(l=>l.id===L.id);
+      if(!before) to=to+1;
       state.layers.splice(to,0,moved);
       pushHistory(); renderAll();
     });
     list.appendChild(item);
   });
-}
-function moveLayer(id,dir){
-  const i=state.layers.findIndex(l=>l.id===id);
-  const j=i+dir;
-  if(i<0||j<0||j>=state.layers.length) return;
-  [state.layers[i],state.layers[j]]=[state.layers[j],state.layers[i]];
 }
 function deleteLayer(id){
   state.layers=state.layers.filter(l=>l.id!==id);
