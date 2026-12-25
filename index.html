@@ -653,9 +653,24 @@ function baseOfClip(L){
 function outlineOf(base){
   const bx=base.x,by=base.y,bw=base.w,bh=base.h;
   const k=base.type==='image' ? (base.mask&&base.mask!=='none'?base.mask:'rect') : base.kind;
-  if(k==='circle') return {type:'ellipse', cx:bx+bw/2, cy:by+bh/2, rx:bw/2, ry:bh/2};
+  const cx=bx+bw/2, cy=by+bh/2, rot=(base.rotation||0)*Math.PI/180;
+  const rotPt=(gx,gy)=>{
+    if(!rot) return [gx,gy];
+    const dx=gx-cx, dy=gy-cy;
+    return [dx*Math.cos(rot)-dy*Math.sin(rot)+cx, dx*Math.sin(rot)+dy*Math.cos(rot)+cy];
+  };
+  if(k==='circle') return {type:'ellipse', cx, cy, rx:bw/2, ry:bh/2};
   const P=SHAPE_POLY[k]||[[0,0],[100,0],[100,100],[0,100]];
-  return {type:'poly', pts:P.map(q=>[bx+q[0]/100*bw, by+q[1]/100*bh])};
+  return {type:'poly', pts:P.map(q=>rotPt(bx+q[0]/100*bw, by+q[1]/100*bh))};
+}
+function refreshClipMask(){
+  state.layers.forEach(L=>{
+    if(!L.clip) return;
+    const el=boxEl.querySelector(`[data-id="${L.id}"]`);
+    if(!el) return;
+    const cp=clipPathForClip(L);
+    if(cp) el.style.clipPath=cp;
+  });
 }
 function clipPathForClip(L){
   const base=baseOfClip(L); if(!base) return null;
@@ -1576,6 +1591,7 @@ window.addEventListener('pointermove', e=>{
     L.rotation=Math.round(ang);
     el.style.transform=`rotate(${L.rotation}deg)`;
   }
+  refreshClipMask();
   drag.moved=true;
 });
 window.addEventListener('pointerup', ()=>{
