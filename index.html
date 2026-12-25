@@ -639,6 +639,31 @@ function traceShape(ctx,kind,x,y,w,h,radius){
   }
   ctx.rect(x,y,w,h);
 }
+function baseOfClip(L){
+  const i=state.layers.indexOf(L);
+  for(let j=i-1;j>=0;j--){ if(state.layers[j].visible && !state.layers[j].clip) return state.layers[j]; }
+  return null;
+}
+function outlineOf(base){
+  const bx=base.x,by=base.y,bw=base.w,bh=base.h;
+  const k=base.type==='image' ? (base.mask&&base.mask!=='none'?base.mask:'rect') : base.kind;
+  if(k==='circle') return {type:'ellipse', cx:bx+bw/2, cy:by+bh/2, rx:bw/2, ry:bh/2};
+  const P=SHAPE_POLY[k]||[[0,0],[100,0],[100,100],[0,100]];
+  return {type:'poly', pts:P.map(q=>[bx+q[0]/100*bw, by+q[1]/100*bh])};
+}
+function clipPathForClip(L){
+  const base=baseOfClip(L); if(!base) return null;
+  const o=outlineOf(base);
+  const lx=L.x,ly=L.y,lw=L.w,lh=L.h;
+  const pct=v=>Math.max(0,Math.min(100,v));
+  if(o.type==='ellipse'){
+    const cx=pct((o.cx-lx)/lw*100), cy=pct((o.cy-ly)/lh*100);
+    const rx=pct(o.rx/lw*100), ry=pct(o.ry/lh*100);
+    return `ellipse(${rx}% ${ry}% at ${cx}% ${cy}%)`;
+  }
+  const pts=o.pts.map(q=>`${pct((q[0]-lx)/lw*100)}% ${pct((q[1]-ly)/lh*100)}%`);
+  return `polygon(${pts.join(',')})`;
+}
 function applyShapeStyle(el, L){
   const s=el.style;
   const fill = L.fillGradient ? `linear-gradient(${L.gAngle}deg, ${L.g1}, ${L.g2})` : L.fill;
@@ -688,6 +713,7 @@ function renderAll(){
     } else if(L.type==='image'){
       if(L.img){ const img=document.createElement('img'); img.src=L.img; el.appendChild(img); applyImageStyle(el,L); }
     }
+    if(L.clip){ const cp=clipPathForClip(L); if(cp) el.style.clipPath=cp; }
     // 手柄
     if(L.id===state.selectedId && !L.locked){
       const r=document.createElement('div'); r.className='handle'; el.appendChild(r);
@@ -1269,6 +1295,8 @@ function paintBackground(ctx, S){
 }
 const imgCache={};
 function loadImg(src){ if(!src) return null; if(imgCache[src]) return imgCache[src]; const im=new Image(); im.src=src; imgCache[src]=im; return im; }
+function imgReady(src){ return new Promise(res=>{ const im=loadImg(src); if(!im) return res(null); if(im.complete||im.naturalWidth) return res(im); im.onload=()=>res(im); im.onerror=()=>res(im); }); }
+async function ensureImages(){ const srcs=[...new Set(state.layers.filter(L=>L.img).map(L=>L.img))]; await Promise.all(srcs.map(imgReady)); }
 function drawImageFit(ctx,img,x,y,w,h,fit){
   const iw=img.width||img.naturalWidth, ih=img.height||img.naturalHeight;
   if(fit==='fill'){ ctx.drawImage(img,x,y,w,h); return; }
@@ -1438,8 +1466,9 @@ $('btnExport').onclick=()=>{
 };
 $('expCancel').onclick=()=>closeModal('exportModal');
 $('expScale').onchange=()=>{ const s=parseInt($('expScale').value); $('expSize').textContent=(state.width*s)+' × '+(state.height*s)+' px'; };
-$('expDownload').onclick=()=>{
+$('expDownload').onclick=async ()=>{
   const scale=parseInt($('expScale').value), format=$('expFormat').value;
+  await ensureImages();
   const cv=buildExportCanvas(scale,format);
   cv.toBlob(b=>{
     const a=document.createElement('a');
